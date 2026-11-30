@@ -51,6 +51,21 @@ const PALETTE = [
   '#2DB55D', '#E0679A', '#0EA5E9', '#D97706', '#14B8A6',
 ]
 
+// Verified against https://opencode.ai/inference/go/v1/models on 2026-11-30.
+// UTC weekdays 01:00–04:00 and 06:00–10:00; interval ends are exclusive.
+// Keep exact model IDs: unrelated models must not inherit DeepSeek's multiplier.
+const PEAK_MODELS = new Set(['deepseek-v4.1-flash', 'deepseek-v4-pro'])
+
+/** Official peak multiplier at a usage event's timestamp, independent of local TZ. */
+export function priceMultiplierFor(modelId, at) {
+  if (!PEAK_MODELS.has(modelId) || typeof at !== 'number' || !Number.isFinite(at)) return 1
+  const date = new Date(at)
+  const weekday = date.getUTCDay()
+  if (!(weekday >= 1 && weekday <= 5)) return 1
+  const minute = date.getUTCHours() * 60 + date.getUTCMinutes()
+  return (minute >= 60 && minute < 240) || (minute >= 360 && minute < 600) ? 2 : 1
+}
+
 /** Stable, distinct color per catalog model. */
 export function colorFor(modelId) {
   const entry = MODEL_BY_ID.get(modelId)
@@ -60,12 +75,13 @@ export function colorFor(modelId) {
 }
 
 /** The rate snapshot persisted beside one usage row. */
-export function ratesFor(modelId) {
+export function ratesFor(modelId, at) {
   const entry = MODEL_BY_ID.get(modelId)
+  const multiplier = priceMultiplierFor(modelId, at)
   return {
-    cacheHit: entry?.cacheRead ?? 0,
-    cacheMiss: entry?.input ?? 0,
-    output: entry?.output ?? 0,
+    cacheHit: (entry?.cacheRead ?? 0) * multiplier,
+    cacheMiss: (entry?.input ?? 0) * multiplier,
+    output: (entry?.output ?? 0) * multiplier,
     currency: CURRENCY,
     unit: PRICE_UNIT,
   }

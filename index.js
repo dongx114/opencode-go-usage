@@ -159,7 +159,7 @@ async function fetchQuota(key) {
       headers: {
         authorization: `Bearer ${key}`,
         accept: 'application/json',
-        'user-agent': 'dsh-opencode-go-usage/0.2.5',
+        'user-agent': 'dsh-opencode-go-usage/0.2.6',
       },
       signal: controller.signal,
       redirect: 'follow',
@@ -254,10 +254,11 @@ function usageOf(event) {
 
 function costOf(row) {
   const { cacheHit = 0, cacheMiss = 0, output = 0 } = row.tokens ?? {}
-  const current = MODEL_BY_ID.get(row.model)
-  const rates = current === undefined
-    ? row.rates ?? {}
-    : { cacheHit: current.cacheRead, cacheMiss: current.input, output: current.output }
+  // Resolve once from the catalog and the original event time. This also
+  // reprices pre-0.2.6 rows without rewriting their saved rate snapshots.
+  const rates = MODEL_BY_ID.has(row.model)
+    ? ratesFor(row.model, row.at)
+    : row.rates ?? {}
   return (
     cacheHit * (rates.cacheHit ?? 0) / 1_000_000
     + cacheMiss * (rates.cacheMiss ?? 0) / 1_000_000
@@ -286,7 +287,7 @@ function buildRecord(sessionId, event, state, usage) {
   const cacheMiss = nonNegative(usage?.inputTokens) + nonNegative(usage?.cacheWriteTokens)
   const output = nonNegative(usage?.outputTokens)
   if (cacheHit + cacheMiss + output === 0) return undefined
-  const rates = ratesFor(model)
+  const rates = ratesFor(model, event.time)
   return {
     v: 1,
     id: `${sessionId}:${event.seq}`,
