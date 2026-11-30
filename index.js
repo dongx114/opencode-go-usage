@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { CURRENCY, MODEL_BY_ID, PRICE_UNIT, colorFor, displayNameFor, ratesFor } from './prices.js'
+import { allowanceFor } from './allowance.js'
 
 /** The requested statistics window begins at 2026-11-23 00:01 Beijing time. */
 export const START_AT = Date.parse('2026-11-23T00:01:00+08:00')
@@ -159,7 +160,7 @@ async function fetchQuota(key) {
       headers: {
         authorization: `Bearer ${key}`,
         accept: 'application/json',
-        'user-agent': 'dsh-opencode-go-usage/0.2.6',
+        'user-agent': 'dsh-opencode-go-usage/0.2.7',
       },
       signal: controller.signal,
       redirect: 'follow',
@@ -317,7 +318,8 @@ function rememberHeader(state, event) {
  * read-only summary route to the Settings page.
  * @param ctx - Host plugin context.
  */
-export function apply(ctx) {
+export function apply(ctx, config = {}) {
+  const plan = config.plan ?? 'go'
   // Keep this plugin's saved key separate from model-provider credentials.
   // The host owns locking, atomic writes, and the credentials document format.
   const credentialStore = () => {
@@ -564,7 +566,7 @@ export function apply(ctx) {
       currency: CURRENCY,
       unit: PRICE_UNIT,
       recordCount,
-      total: { amount: totalAmount, models: totalList },
+      total: { amount: totalAmount, models: totalList, allowance: allowanceFor(totalList, plan) },
       days: dayList,
       legend: [...windowModels.entries()]
         .map(([id, color]) => ({ id, name: displayNameFor(id), color }))

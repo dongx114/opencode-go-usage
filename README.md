@@ -9,7 +9,7 @@ GitHub：<https://github.com/dongx114/opencode-go-usage>
 页面包含三个模块：
 
 - **订阅额度**：填入 OpenCode Go API key，显示 5 小时、周、月三个横向额度条；每条显示已用百分比与重置时间。
-- **总消耗（估算）**：本机 DSH 对话中全部模型的 token 计价合计，包含支持模型的峰谷倍率。下方模型明细默认收起，点击「模型明细」一行的「展开」查看各模型金额，再点「收起」折叠；总金额始终显示。
+- **总消耗额度**：本机 DSH 对话中，各模型消费金额除以各自套餐月额度池后的合计，显示为两位小数的百分比。模型明细默认收起，点击「展开」后先显示原来的美元「总消耗（估算）」，再显示各模型金额；点击「收起」折叠。
 - **每日消耗**：固定 7 天的堆叠柱状图，只需选择「显示终止日期」；柱子按模型分色，悬停显示该日各模型金额与当日合计。
 
 默认收起模型明细时，采用紧凑的总消耗和每日消耗布局，方便在同一屏查看三项订阅额度。
@@ -65,12 +65,12 @@ GitHub 地址安装需要本机有 `git`。没有 `git` 时可以下载源码 ZI
    }
    ```
 
-   当前版本输出 `dsh-opencode-go-usage-0.2.6.tgz`；以命令实际输出的文件名为准。打包只需要 Node.js/npm，不需要先执行 `npm install` 或构建。
+   当前版本输出 `dsh-opencode-go-usage-0.2.7.tgz`；以命令实际输出的文件名为准。打包只需要 Node.js/npm，不需要先执行 `npm install` 或构建。
 
 3. **首次安装**：打开 DSH 的 **插件 → 添加插件**，填入刚生成的 `.tgz` 文件的绝对路径，安装并启用该插件。不要填写源码目录。例如：
 
    ```text
-   C:\Users\你的用户名\.dsh\plugins\local-packages\dsh-opencode-go-usage-0.2.6.tgz
+   C:\Users\你的用户名\.dsh\plugins\local-packages\dsh-opencode-go-usage-0.2.7.tgz
    ```
 
 4. 重新加载 DSH，进入 **更多 → 设置 → 用量消耗**。确认安装正常后，外部源码目录可以移动或删除。
@@ -89,7 +89,7 @@ GitHub 地址安装需要本机有 `git`。没有 `git` 时可以下载源码 ZI
    $profileDir = Join-Path $dshHome 'profiles\web'
    Push-Location $profileDir
    try {
-     pnpm add 'file:../../plugins/local-packages/dsh-opencode-go-usage-0.2.6.tgz' --ignore-scripts
+     pnpm add 'file:../../plugins/local-packages/dsh-opencode-go-usage-0.2.7.tgz' --ignore-scripts
      if ($LASTEXITCODE -ne 0) { throw '插件安装失败，请先解决错误。' }
      node -p "require('node:fs').realpathSync('node_modules/dsh-opencode-go-usage')"
    } finally {
@@ -152,6 +152,7 @@ GitHub 地址安装需要本机有 `git`。没有 `git` 时可以下载源码 ZI
 | `cordis.patch.yml` | 把 `opencode-go-usage` 插件插入 DSH 组合 |
 | `index.js` | Host 侧：Session 采集、JSONL 账本、汇总/额度 HTTP 路由 |
 | `prices.js` | 模型 → 三类单价表、显示名、颜色 |
+| `allowance.js` | 官方各套餐模型额度池及总消耗额度折算 |
 | `client.js` | 设置页 React UI、额度卡、总消耗与 7 天图 |
 | `locale/*.json` | 插件管理页的中英文元信息 |
 | `icon.svg` | 设置页导航图标 |
@@ -172,6 +173,19 @@ GitHub 地址安装需要本机有 `git`。没有 `git` 时可以下载源码 ZI
 - 401 表示 key 无效或不是 Go 订阅 key；403 表示 key 有效但无权读取该 workspace；429 表示查询过于频繁。
 
 ## 计价方式
+
+### 总消耗额度（0.2.7 起）
+
+顶部显示：**总消耗额度 = 100% × Σ（模型消费金额 ÷ 该模型在所选套餐的月额度池）**。先使用含峰谷规则的完整精度美元金额计算，最后仅在显示时保留两位小数。
+
+该算法依据 [官方 Go 共享额度说明](https://opencode.ai/docs/console/go/#usage-limits)，分母来自 [官方模型接口](https://opencode.ai/inference/go/v1/models) 的 `go.monthly_usage`。例如标准 Go 中，Flash 消费 $1 / $100，加上 Luna 消费 $1 / $15，累计为 **7.67%**，美元总消耗仍为 **$2.00**。
+
+- 默认套餐为 `go`；Go Plus 和 Go Teams 分别使用 `go-plus`、`go-teams`。需要修改套餐时，在源码 `cordis.patch.yml` 中把此插件的 `config: {}` 改成 `config: { plan: go-plus }` 或 `config: { plan: go-teams }`，再按独立安装流程打包、安装。后端 `apply` 的 `config.plan` 决定所用的额度池；官方百分比接口不返回套餐类型，插件不会根据 key 猜测套餐。
+- 额度池快照核验日期为 **2026-11-30**，保存在 `allowance.js`；官方变更后需要更新此表。免费模型不消耗额度；遇到未知额度池则顶部显示 `--` 并提示，仍保留美元明细，不把未知模型当作零消耗。
+- 累计区间沿用页面标注的北京时间 **11-23 00:01 起累计**，不按月清零，也不限制在 100% 内。因此它是本机对话的累计额度估算，不替代下方官方当前 5 小时、周、月额度结果。
+- 展开区新增的美元总消耗、每个模型的金额、每日图表、悬停提示和官方额度条均保持美元/百分比的原有含义。切换套餐只影响顶部折算比例，不改写账本或改变美元金额。
+
+### 模型消费金额
 
 单价表在 `prices.js`，单位为 **美元 / 百万 token**，每个模型维护三类单价：
 

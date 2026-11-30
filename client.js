@@ -50,6 +50,9 @@ window.__ModuleLoader__.load({
         quotaFailed: '额度查询失败',
         quotaStatus: '状态 {status}',
         total: '总消耗（估算）',
+        totalAllowance: '总消耗额度',
+        allowanceHint: '仅统计本机 DSH 对话，按 {plan} 各模型额度池折算（估算）',
+        allowanceUnavailable: '部分模型缺少额度池，暂无法计算总消耗额度；金额明细仍可查看',
         modelBreakdown: '模型明细（{count}）',
         expandModels: '展开',
         collapseModels: '收起',
@@ -100,6 +103,9 @@ window.__ModuleLoader__.load({
         quotaFailed: 'Could not check quota',
         quotaStatus: 'Status {status}',
         total: 'Total spend (estimated)',
+        totalAllowance: 'Total allowance used',
+        allowanceHint: 'Local DSH conversations only; estimated using each model’s {plan} pool',
+        allowanceUnavailable: 'Some model pools are unavailable; total allowance cannot be calculated. Dollar details remain available.',
         modelBreakdown: 'Model breakdown ({count})',
         expandModels: 'Expand',
         collapseModels: 'Collapse',
@@ -144,6 +150,7 @@ window.__ModuleLoader__.load({
 .ocg-model-chevron{width:6px;height:6px;margin:0 3px 3px 2px;border-right:1.5px solid currentcolor;border-bottom:1.5px solid currentcolor;transform:rotate(45deg);color:var(--dsw-alias-label-secondary)}
 .ocg-model-details[open] .ocg-model-chevron{margin-top:4px;margin-bottom:0;transform:rotate(225deg)}
 .ocg-models{display:flex;flex-direction:column;gap:10px;margin:12px 0 0;padding:0;list-style:none}
+.ocg-spend-total{display:flex;justify-content:space-between;gap:12px;margin-top:12px;font-size:13px;line-height:22px;font-weight:600;font-variant-numeric:tabular-nums}
 .ocg-model{display:flex;align-items:center;gap:10px;min-width:0;font-size:14px;line-height:22px}
 .ocg-dot{flex:0 0 auto;width:8px;height:8px;border-radius:50%}
 .ocg-model-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -693,11 +700,13 @@ window.__ModuleLoader__.load({
 
         const totalCard = h('section', { className: 'ocg-card ocg-card-total', key: 'total' }, [
           h('div', { className: 'ocg-card-head', key: 'head' }, h('span', { className: 'ocg-card-title', key: 'title' }, [
-            t('total'),
+            t('totalAllowance'),
             h('small', { key: 'since' }, t('since').replace('{time}', beijingTimestamp(data.startAt))),
           ])),
-          h('div', { className: 'ocg-total', key: 'amount' }, money(data.total.amount)),
-          h('div', { className: 'ocg-quota-hint', key: 'scope' }, t('scopeHint')),
+          h('div', { className: 'ocg-total', key: 'allowance' }, Number.isFinite(data.total.allowance?.percent) ? `${data.total.allowance.percent.toFixed(2)}%` : '--'),
+          h('div', { className: 'ocg-quota-hint', key: 'scope' }, Number.isFinite(data.total.allowance?.percent)
+            ? t('allowanceHint').replace('{plan}', ({ go: 'Go', 'go-plus': 'Go Plus', 'go-teams': 'Go Teams' })[data.total.allowance.plan] ?? data.total.allowance.plan)
+            : t('allowanceUnavailable')),
           data.total.models.length === 0
             ? h('div', { className: 'ocg-empty', key: 'empty' }, t('noUsage'))
             : h('details', { className: 'ocg-model-details', key: 'models' }, [
@@ -706,6 +715,10 @@ window.__ModuleLoader__.load({
                 h('span', { className: 'ocg-model-expand', key: 'expand' }, t('expandModels')),
                 h('span', { className: 'ocg-model-collapse', key: 'collapse' }, t('collapseModels')),
                 h('i', { className: 'ocg-model-chevron', key: 'chevron', 'aria-hidden': true }),
+              ]),
+              h('div', { className: 'ocg-spend-total', key: 'spend-total', title: t('scopeHint') }, [
+                h('span', { key: 'label' }, t('total')),
+                h('span', { key: 'amount' }, money(data.total.amount)),
               ]),
               h('ul', { className: 'ocg-models', key: 'list' }, data.total.models.map(entry => h('li', { className: 'ocg-model', key: entry.id }, [
                 h('i', { className: 'ocg-dot', key: 'dot', style: { background: entry.color } }),

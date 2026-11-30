@@ -47,6 +47,9 @@ const locale = {
     quotaFailed: '额度查询失败',
     quotaStatus: '状态 {status}',
     total: '总消耗（估算）',
+    totalAllowance: '总消耗额度',
+    allowanceHint: '仅统计本机 DSH 对话，按 {plan} 各模型额度池折算（估算）',
+    allowanceUnavailable: '部分模型缺少额度池，暂无法计算总消耗额度；金额明细仍可查看',
     scopeHint: '仅统计本机 DSH 对话，金额按基础 token 单价估算',
     since: '北京时间 {time} 起累计',
     daily: '每日消耗',
@@ -122,7 +125,7 @@ const ready = {
   startAt: '2026-11-22T16:01:00Z',
   today: '2026-11-23',
   endDate: '2026-11-23',
-  total: { amount: 0.2839, models: [model] },
+  total: { amount: 0.2839, models: [model], allowance: { plan: 'go', percent: 0.2839, unavailableModels: [] } },
   days: [
     { date: '2026-11-17', amount: 0, models: [] },
     { date: '2026-11-18', amount: 0, models: [] },
@@ -172,6 +175,17 @@ assert.ok(text.includes('当日合计'))
 const percentOnly = { ...quotaReady, windows: quotaReady.windows.map((item, index) => ({ ...item, percent: [0, 11, 5][index] })) }
 states.push('', ready, 'ready', '', false, -1, 0, '', percentOnly, 'ready', '')
 const percentTree = section()
+const totalSection = nodesOf(percentTree, node => node.props.key === 'total')[0]
+assert.ok(textOf(nodesOf(totalSection, node => node.props.className === 'ocg-card-head')[0]).includes('总消耗额度'))
+assert.equal(textOf(nodesOf(totalSection, node => node.props.className === 'ocg-total')[0]), '0.28%')
+const modelDetails = nodesOf(totalSection, node => node.type === 'details')[0]
+assert.ok(modelDetails)
+assert.ok(!modelDetails.props.open, 'model details must remain collapsed by default')
+const spendTotal = nodesOf(modelDetails, node => node.props.className === 'ocg-spend-total')[0]
+assert.ok(textOf(spendTotal).includes('总消耗（估算）'))
+assert.ok(textOf(spendTotal).includes('$0.2839'))
+assert.equal(nodesOf(totalSection, node => node.props.className === 'ocg-spend-total').length, 1)
+assert.ok(!textOf(nodesOf(totalSection, node => node.props.className === 'ocg-total')[0]).includes('$'))
 const bars = nodesOf(percentTree, node => node.props.role === 'progressbar')
 assert.deepEqual(bars.map(node => node.props['aria-valuenow']), [0, 11, 5])
 assert.deepEqual(nodesOf(percentTree, node => node.props.className === 'ocg-quota-fill').map(node => node.props.style.width), ['0%', '11%', '5%'])
@@ -181,13 +195,23 @@ assert.ok(!textOf(quotaSection).includes('$'), 'quota must not display inferred 
 
 const empty = {
   ...ready,
-  total: { amount: 0, models: [] },
+  total: { amount: 0, models: [], allowance: { plan: 'go', percent: 0, unavailableModels: [] } },
   days: ready.days.map(day => ({ ...day, amount: 0, models: [] })),
   legend: [],
 }
 text = render(['', empty, 'ready', '', false, -1, 0, '', quotaReady, 'ready', ''])
+assert.ok(text.includes('0.00%'))
 assert.ok(text.includes('该时段无消耗记录'))
 assert.ok(!text.includes('当日合计'))
+
+for (const [percent, expected] of [[7.66666666667, '7.67%'], [150, '150.00%'], [0.0000123, '0.00%'], [null, '--']]) {
+  const value = { ...ready, total: { ...ready.total, allowance: { plan: 'go', percent, unavailableModels: percent === null ? ['missing'] : [] } } }
+  states.push('', value, 'ready', '', false, -1, 0, '', quotaReady, 'ready', '')
+  const tree = section()
+  assert.equal(textOf(nodesOf(tree, node => node.props.className === 'ocg-total')[0]), expected)
+  assert.ok(textOf(nodesOf(tree, node => node.props.className === 'ocg-spend-total')[0]).includes('$0.2839'))
+  if (percent === null) assert.ok(textOf(tree).includes('部分模型缺少额度池'))
+}
 
 text = render(['', null, 'error', 'boom', false, -1, 0, '', quotaReady, 'ready', ''])
 assert.ok(text.includes('读取失败: boom'))
