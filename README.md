@@ -65,12 +65,12 @@ GitHub 地址安装需要本机有 `git`。没有 `git` 时可以下载源码 ZI
    }
    ```
 
-   当前版本输出 `dsh-opencode-go-usage-0.2.7.tgz`；以命令实际输出的文件名为准。打包只需要 Node.js/npm，不需要先执行 `npm install` 或构建。
+   当前版本输出 `dsh-opencode-go-usage-0.2.8.tgz`；以命令实际输出的文件名为准。打包只需要 Node.js/npm，不需要先执行 `npm install` 或构建。
 
 3. **首次安装**：打开 DSH 的 **插件 → 添加插件**，填入刚生成的 `.tgz` 文件的绝对路径，安装并启用该插件。不要填写源码目录。例如：
 
    ```text
-   C:\Users\你的用户名\.dsh\plugins\local-packages\dsh-opencode-go-usage-0.2.7.tgz
+   C:\Users\你的用户名\.dsh\plugins\local-packages\dsh-opencode-go-usage-0.2.8.tgz
    ```
 
 4. 重新加载 DSH，进入 **更多 → 设置 → 用量消耗**。确认安装正常后，外部源码目录可以移动或删除。
@@ -89,7 +89,7 @@ GitHub 地址安装需要本机有 `git`。没有 `git` 时可以下载源码 ZI
    $profileDir = Join-Path $dshHome 'profiles\web'
    Push-Location $profileDir
    try {
-     pnpm add 'file:../../plugins/local-packages/dsh-opencode-go-usage-0.2.7.tgz' --ignore-scripts
+     pnpm add 'file:../../plugins/local-packages/dsh-opencode-go-usage-0.2.8.tgz' --ignore-scripts
      if ($LASTEXITCODE -ne 0) { throw '插件安装失败，请先解决错误。' }
      node -p "require('node:fs').realpathSync('node_modules/dsh-opencode-go-usage')"
    } finally {
@@ -181,11 +181,19 @@ GitHub 地址安装需要本机有 `git`。没有 `git` 时可以下载源码 ZI
 该算法依据 [官方 Go 共享额度说明](https://opencode.ai/docs/console/go/#usage-limits)，分母来自 [官方模型接口](https://opencode.ai/inference/go/v1/models) 的 `go.monthly_usage`。例如标准 Go 中，Flash 消费 $1 / $100，加上 Luna 消费 $1 / $15，累计为 **7.67%**，美元总消耗仍为 **$2.00**。
 
 - 默认套餐为 `go`；Go Plus 和 Go Teams 分别使用 `go-plus`、`go-teams`。需要修改套餐时，在源码 `cordis.patch.yml` 中把此插件的 `config: {}` 改成 `config: { plan: go-plus }` 或 `config: { plan: go-teams }`，再按独立安装流程打包、安装。后端 `apply` 的 `config.plan` 决定所用的额度池；官方百分比接口不返回套餐类型，插件不会根据 key 猜测套餐。
-- 额度池快照核验日期为 **2026-11-30**，保存在 `allowance.js`；官方变更后需要更新此表。免费模型不消耗额度；遇到未知额度池则顶部显示 `--` 并提示，仍保留美元明细，不把未知模型当作零消耗。
+- 额度池快照核验日期为 **2026-12-14**，保存在 `allowance.js`；官方变更后需要更新此表。免费模型不消耗额度；遇到未知额度池则顶部显示 `--` 并提示，仍保留美元明细，不把未知模型当作零消耗。
 - 累计区间沿用页面标注的北京时间 **11-23 00:01 起累计**，不按月清零，也不限制在 100% 内。因此它是本机对话的累计额度估算，不替代下方官方当前 5 小时、周、月额度结果。
 - 展开区新增的美元总消耗、每个模型的金额、每日图表、悬停提示和官方额度条均保持美元/百分比的原有含义。切换套餐只影响顶部折算比例，不改写账本或改变美元金额。
 
 ### 模型消费金额
+
+0.2.8 按 [2026-12-14 官方模型目录](https://opencode.ai/inference/go/v1/models) 补齐当前全部 **37 个模型**的基础文字单价和 Go / Go Plus / Go Teams 额度池，包含 MiniMax M4、GLM-5.4、Step 5、Hy4 flash、Beam Contributor、SubQ Savant 1.4 Free、Muse Ember 1.1 Free，以及目录中的决策/嵌入模型。保留旧模型 ID 以便查看历史记录，不把新 ID 混同为旧型号。
+
+MiniMax M4 每百万 token 的缓存命中 / 未命中输入 / 输出价格为 **$0.05 / $0.80 / $3.10**；三种套餐月额度池分别为 **$15 / $60 / $20**。旧版已记录的 M4 token 即使保存了零单价，也会自动按新价表重新估算，无需重新调用模型，账本原行不会被改写或重复累计。
+
+同步 Gemini 4 Argon 当前基础单价 **$0.20 / $4 / $20** 及额度池 **$15 / $60 / $20**，替换旧快照中的优惠数值。沿用现有汇总规则，当前价表和额度池也用于历史记录估算，未按过去的优惠活动分段。
+
+`test-fixtures/go-models-2026-12-14.json` 保存公开目录的计价快照；`test-catalog.mjs` 逐项检查全部模型的基础单价、各套餐额度池和峰谷适用范围，并测试旧 M4 记录、回填、实时记录、重载与旧 ID 兼容。此快照只供测试，不会随插件安装，也不会自动联网更新生产价表。
 
 单价表在 `prices.js`，单位为 **美元 / 百万 token**，每个模型维护三类单价：
 
@@ -199,7 +207,7 @@ GitHub 地址安装需要本机有 `git`。没有 `git` 时可以下载源码 ZI
 
 ### 峰谷计费（0.2.6 起）
 
-根据 [OpenCode Go 官方公开模型接口](https://opencode.ai/inference/go/v1/models) 的 `cost.multipliers` 核验（2026-11-30），目前有峰谷时段规则的模型是 `deepseek-v4.1-flash`、`deepseek-v4-pro`。插件只对这两个完整 ID 应用规则，其他模型不受影响。
+根据 [OpenCode Go 官方公开模型接口](https://opencode.ai/inference/go/v1/models) 的 `cost.multipliers` 核验（2026-12-14），目前有峰谷时段规则的模型是 `deepseek-v4.1-flash`、`deepseek-v4-pro`。插件只对这两个完整 ID 应用规则，其他模型不受影响。
 
 - **高峰**：UTC 周一至周五 `[01:00, 04:00)`、`[06:00, 10:00)`，即北京时间周一至周五 `[09:00, 12:00)`、`[14:00, 18:00)`。缓存命中、未命中输入、输出三项均为基础价格的 **2 倍**。
 - **非高峰**：其余时段，包括周末，均使用基础价格；起点计入高峰，终点不计入。

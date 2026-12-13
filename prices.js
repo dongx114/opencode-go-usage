@@ -30,7 +30,7 @@ export const MODELS = [
   model('gpt-6-luna', 'GPT-6 Luna', 0.1, 0.01, 0.5),
   model('gpt-5.6-luna', 'GPT-5.6 Luna', 0.2, 0.02, 1.2),
   model('claude-haiku-5-5', 'Claude Haiku 5.5', 0.1, 0.01, 0.5),
-  model('gemini-4-argon', 'Gemini 4 Argon', 2, 0.1, 10),
+  model('gemini-4-argon', 'Gemini 4 Argon', 4, 0.2, 20),
   model('grok-4.7', 'Grok 4.7', 2, 0.5, 6),
   model('hy4', 'Hy4', 0.834, 0.042, 2.501),
   model('hy4-preview', 'Hy4 preview', 0.834, 0.042, 2.501),
@@ -42,6 +42,21 @@ export const MODELS = [
   model('beam-free', 'Beam Free', 0, 0, 0),
   model('iceman-contributor-free', 'Iceman Contributor Free', 0, 0, 0),
   model('hy4-flash-free', 'Hy4 flash Free', 0, 0, 0),
+  // Append new IDs to preserve existing model colors and retired-model history.
+  model('minimax-m4', 'MiniMax M4', 0.8, 0.05, 3.1),
+  model('glm-5.4', 'GLM-5.4', 1.4, 0.26, 4.4),
+  model('step-5', 'Step 5', 1, 0.1, 2.7),
+  model('hy4-flash', 'Hy4 flash', 0.07, 0.003, 0.281),
+  model('beam-contributor', 'Beam Contributor', 0, 0, 0),
+  model('subq-savant-1.4-free', 'SubQ Savant 1.4 Free', 0, 0, 0),
+  model('muse-ember-1.1-free', 'Muse Ember 1.1 Free', 0, 0, 0),
+  model('jev-1.14', 'Jev 1.14', 0.042, 0, 0),
+  model('gemini-decision-1', 'Gemini Decision 1', 0.1, 0, 0),
+  model('gpt-6-luna-decision', 'GPT-6 Luna Decision', 0.1, 0.01, 0),
+  model('text-embedding-3-small', 'text-embedding-3-small', 0.02, 0, 0),
+  model('qwen3-embedding-8b', 'Qwen3 Embedding 8B', 0.01, 0, 0),
+  model('gemini-embedding-2', 'Gemini Embedding 2', 0.2, 0, 0),
+  model('hungerg-free', 'HungerG Free', 0, 0, 0),
 ]
 
 export const MODEL_BY_ID = new Map(MODELS.map((entry, index) => [entry.id, { ...entry, index }]))
@@ -51,7 +66,7 @@ const PALETTE = [
   '#2DB55D', '#E0679A', '#0EA5E9', '#D97706', '#14B8A6',
 ]
 
-// Verified against https://opencode.ai/inference/go/v1/models on 2026-11-30.
+// Verified against https://opencode.ai/inference/go/v1/models on 2026-12-14.
 // UTC weekdays 01:00–04:00 and 06:00–10:00; interval ends are exclusive.
 // Keep exact model IDs: unrelated models must not inherit DeepSeek's multiplier.
 const PEAK_MODELS = new Set(['deepseek-v4.1-flash', 'deepseek-v4-pro'])

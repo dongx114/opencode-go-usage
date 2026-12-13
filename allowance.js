@@ -1,5 +1,5 @@
 /**
- * Official monthly USD pools, verified 2026-11-30:
+ * Official monthly USD pools, verified 2026-12-14:
  * https://opencode.ai/inference/go/v1/models (go.monthly_usage).
  * Column order: Go, Go Plus, Go Teams. Free models consume no allowance.
  * Update this snapshot when official pools change; token prices live in prices.js.
@@ -30,7 +30,7 @@ const POOLS = new Map([
   ['qwen3.8-flash', [30, 90, 35]],
   ['qwen3.7-plus', [60, 180, 65]],
   ['qwen4-max', [15, 60, 20]],
-  ['gemini-4-argon', [30, 120, 35]],
+  ['gemini-4-argon', [15, 60, 20]],
   ['longcat-2.5', [60, 240, 65]],
   ['jev-1.14', [10, 40, 15]],
   ['gemini-decision-1', [10, 40, 15]],
@@ -38,8 +38,15 @@ const POOLS = new Map([
   ['text-embedding-3-small', [10, 40, 15]],
   ['qwen3-embedding-8b', [10, 40, 15]],
   ['gemini-embedding-2', [10, 40, 15]],
+  ['minimax-m4', [15, 60, 20]],
+  ['glm-5.4', [15, 60, 20]],
+  ['step-5', [60, 180, 65]],
+  ['hy4-flash', [100, 200, 105]],
 ])
-const FREE_MODELS = new Set(['beam-free', 'iceman-contributor-free', 'hy4-flash-free', 'hungerg-free'])
+const FREE_MODELS = new Set([
+  'beam-free', 'iceman-contributor-free', 'hy4-flash-free', 'hungerg-free',
+  'beam-contributor', 'subq-savant-1.4-free', 'muse-ember-1.1-free',
+])
 
 export function monthlyPoolFor(modelId, plan = 'go') {
   const column = PLANS.indexOf(plan)
