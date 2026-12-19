@@ -1,4 +1,4 @@
-# opencode go 订阅用量消耗统计
+# <img src="icon.svg" width="36" height="36" alt=""> opencode go 订阅用量消耗统计
 
 在 **更多 → 设置 → 用量消耗** 中查看 OpenCode Go 订阅额度，以及通过第三方模型供应商 `opencode-go` 消耗的 token 和按模型价格表折算的美元费用。
 
@@ -65,12 +65,12 @@ GitHub 地址安装需要本机有 `git`。没有 `git` 时可以下载源码 ZI
    }
    ```
 
-   当前版本输出 `dsh-opencode-go-usage-0.2.8.tgz`；以命令实际输出的文件名为准。打包只需要 Node.js/npm，不需要先执行 `npm install` 或构建。
+   当前版本输出 `dsh-opencode-go-usage-0.2.9.tgz`。打包只需要 Node.js/npm，无需先执行 `npm install` 或构建。
 
 3. **首次安装**：打开 DSH 的 **插件 → 添加插件**，填入刚生成的 `.tgz` 文件的绝对路径，安装并启用该插件。不要填写源码目录。例如：
 
    ```text
-   C:\Users\你的用户名\.dsh\plugins\local-packages\dsh-opencode-go-usage-0.2.8.tgz
+   C:\Users\你的用户名\.dsh\plugins\local-packages\dsh-opencode-go-usage-0.2.9.tgz
    ```
 
 4. 重新加载 DSH，进入 **更多 → 设置 → 用量消耗**。确认安装正常后，外部源码目录可以移动或删除。
@@ -89,7 +89,7 @@ GitHub 地址安装需要本机有 `git`。没有 `git` 时可以下载源码 ZI
    $profileDir = Join-Path $dshHome 'profiles\web'
    Push-Location $profileDir
    try {
-     pnpm add 'file:../../plugins/local-packages/dsh-opencode-go-usage-0.2.8.tgz' --ignore-scripts
+     pnpm add 'file:../../plugins/local-packages/dsh-opencode-go-usage-0.2.9.tgz' --ignore-scripts
      if ($LASTEXITCODE -ne 0) { throw '插件安装失败，请先解决错误。' }
      node -p "require('node:fs').realpathSync('node_modules/dsh-opencode-go-usage')"
    } finally {
@@ -155,7 +155,7 @@ GitHub 地址安装需要本机有 `git`。没有 `git` 时可以下载源码 ZI
 | `allowance.js` | 官方各套餐模型额度池及总消耗额度折算 |
 | `client.js` | 设置页 React UI、额度卡、总消耗与 7 天图 |
 | `locale/*.json` | 插件管理页的中英文元信息 |
-| `icon.svg` | 设置页导航图标 |
+| `icon.svg` | 插件列表和详情页的用量仪表图标 |
 | `test*.mjs` | Host、client 注册、渲染 smoke 测试 |
 
 ## 订阅额度

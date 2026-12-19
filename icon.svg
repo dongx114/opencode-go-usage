@@ -1,6 +1,16 @@
-<svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <rect x="6" y="21" width="5.5" height="9" rx="2.75" fill="#7A9BFF"/>
-  <rect x="15.25" y="15" width="5.5" height="15" rx="2.75" fill="#4F7CFF"/>
-  <rect x="24.5" y="9" width="5.5" height="21" rx="2.75" fill="#22B8A7"/>
-  <circle cx="28" cy="7.5" r="3.5" fill="#F5B942"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none">
+  <title>OpenCode Go usage</title>
+  <defs>
+    <linearGradient id="dial" x1="12" y1="2" x2="48" y2="62" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#344EB2"/>
+      <stop offset="1" stop-color="#132260"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#dial)"/>
+  <path d="M13 36a19 19 0 0 1 38 0" stroke="#7893ED" stroke-width="6" stroke-linecap="round"/>
+  <path d="M13 36a19 19 0 0 1 27-17.23" stroke="#6DF2D7" stroke-width="6" stroke-linecap="round"/>
+  <path d="M29 33 43 23 35.7 38Z" fill="white"/>
+  <circle cx="32" cy="36" r="4.6" fill="white"/>
+  <rect x="21" y="46" width="22" height="4" rx="2" fill="#98AFFE"/>
+  <rect x="21" y="46" width="14" height="4" rx="2" fill="#6DF2D7"/>
 </svg>

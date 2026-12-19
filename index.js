@@ -160,7 +160,7 @@ async function fetchQuota(key) {
       headers: {
         authorization: `Bearer ${key}`,
         accept: 'application/json',
-        'user-agent': 'dsh-opencode-go-usage/0.2.8',
+        'user-agent': 'dsh-opencode-go-usage/0.2.9',
       },
       signal: controller.signal,
       redirect: 'follow',
