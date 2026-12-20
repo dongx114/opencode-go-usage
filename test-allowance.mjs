@@ -3,7 +3,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { allowanceFor, monthlyPoolFor } from './allowance.js'
-import { apply } from './index.js'
+import { apply as applyPlugin } from './index.js'
+const apply = (ctx, config = {}) => applyPlugin(ctx, { ...config, priceAutoUpdate: false })
 
 const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-10, `${actual} != ${expected}`)
 const mixed = [{ id: 'deepseek-v4.1-flash', amount: 1 }, { id: 'gpt-6-luna', amount: 1 }]

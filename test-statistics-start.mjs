@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { apply, normalizeStartAt, START_AT } from './index.js'
+import { apply as applyPlugin, normalizeStartAt, START_AT } from './index.js'
+const apply = (ctx, config = {}) => applyPlugin(ctx, { ...config, priceAutoUpdate: false })
 
 const now = Date.parse('2026-12-20T21:12:00+08:00')
 const iso = value => new Date(value).toISOString()

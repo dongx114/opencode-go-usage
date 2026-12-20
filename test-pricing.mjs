@@ -3,7 +3,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { apply } from './index.js'
+import { apply as applyPlugin } from './index.js'
+const apply = (ctx, config = {}) => applyPlugin(ctx, { ...config, priceAutoUpdate: false })
 import { priceMultiplierFor, ratesFor } from './prices.js'
 
 const flash = 'deepseek-v4.1-flash'

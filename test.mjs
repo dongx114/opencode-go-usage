@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { apply, normalizeQuota, START_AT } from './index.js'
+import { apply as applyPlugin, normalizeQuota, START_AT } from './index.js'
+const apply = (ctx, config = {}) => applyPlugin(ctx, { ...config, priceAutoUpdate: false })
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ocg-usage-test-'))
 process.env.DSH_HOME = home

@@ -76,6 +76,15 @@ window.__ModuleLoader__.load({
         loading: '加载中…',
         loadFailed: '读取失败',
         retry: '重试',
+        priceOfficial: '官方价表 · {count} 个模型 · 每 6 小时自动更新',
+        priceBuiltin: '正在使用内置备用价表',
+        priceUpdated: '检查于 {time}',
+        priceRefresh: '更新价格',
+        priceRefreshing: '更新中…',
+        priceFailed: '价格更新未成功，继续使用已有价格',
+        pricePending: '价格待补全',
+        pricePartial: '部分调用价格待补全，金额仅含已知部分',
+        priceHistorical: '部分旧模型调用按首次获取的价格估算',
       },
       en: {
         sectionLabel: 'Usage spend',
@@ -137,6 +146,15 @@ window.__ModuleLoader__.load({
         loading: 'Loading…',
         loadFailed: 'Could not load usage',
         retry: 'Retry',
+        priceOfficial: 'Official prices · {count} models · auto refresh every 6 hours',
+        priceBuiltin: 'Using bundled fallback prices',
+        priceUpdated: 'Checked {time}',
+        priceRefresh: 'Update prices',
+        priceRefreshing: 'Updating…',
+        priceFailed: 'Price update failed; keeping existing prices',
+        pricePending: 'Price pending',
+        pricePartial: 'Some prices are pending; amounts include priced calls only',
+        priceHistorical: 'Some older calls use the first observed price as an estimate',
       },
     }
 
@@ -175,6 +193,10 @@ window.__ModuleLoader__.load({
 .ocg-model-chevron{width:6px;height:6px;margin:0 3px 3px 2px;border-right:1.5px solid currentcolor;border-bottom:1.5px solid currentcolor;transform:rotate(45deg);color:var(--dsw-alias-label-secondary)}
 .ocg-model-details[open] .ocg-model-chevron{margin-top:4px;margin-bottom:0;transform:rotate(225deg)}
 .ocg-models{display:flex;flex-direction:column;gap:10px;margin:12px 0 0;padding:0;list-style:none}
+.ocg-pricing{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin-top:12px;font-size:11px;line-height:17px;color:var(--dsw-alias-label-secondary)}
+.ocg-pricing button{padding:2px 6px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:4px;background:none;color:inherit;font:inherit;cursor:pointer}
+.ocg-pricing button:disabled{opacity:.55;cursor:default}
+.ocg-pricing-note{flex-basis:100%}
 .ocg-spend-total{display:flex;justify-content:space-between;gap:12px;margin-top:12px;font-size:13px;line-height:22px;font-weight:600;font-variant-numeric:tabular-nums}
 .ocg-model{display:flex;align-items:center;gap:10px;min-width:0;font-size:14px;line-height:22px}
 .ocg-dot{flex:0 0 auto;width:8px;height:8px;border-radius:50%}
@@ -401,9 +423,23 @@ window.__ModuleLoader__.load({
         const [draftStart, setDraftStart] = useState('')
         const [startStatus, setStartStatus] = useState('idle')
         const [startError, setStartError] = useState('')
+        const [pricingBusy, setPricingBusy] = useState(false)
+        const [pricingError, setPricingError] = useState(false)
         const savedKeyRef = useRef(false)
         const keyEdited = useRef(false)
         const quotaRequest = useRef(0)
+
+        const refreshPricing = useCallback(async () => {
+          setPricingBusy(true)
+          setPricingError(false)
+          try {
+            const response = await fetch('/api/opencode-go-usage/pricing/refresh', { method: 'POST', cache: 'no-store' })
+            const result = await response.json()
+            if (!response.ok || result?.ok !== true) setPricingError(true)
+            setAttempt(value => value + 1)
+          } catch { setPricingError(true) }
+          finally { setPricingBusy(false) }
+        }, [])
 
         const saveStart = useCallback(async () => {
           const at = typeof draftStart === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(draftStart)
@@ -695,7 +731,7 @@ window.__ModuleLoader__.load({
           const parts = hovered.models.map(entry => h('div', { className: 'ocg-tooltip-row', key: entry.id }, [
             h('i', { className: 'ocg-dot', key: 'dot', style: { background: entry.color } }),
             h('span', { className: 'ocg-tooltip-name', key: 'name' }, entry.name),
-            h('span', { className: 'ocg-tooltip-amount', key: 'amount' }, money(entry.amount)),
+            h('span', { className: 'ocg-tooltip-amount', key: 'amount' }, entry.unpricedRecords ? t('pricePending') : money(entry.amount)),
           ]))
           const [, month, day] = hovered.date.split('-')
           const { weekday } = dayLabel(hovered.date, lang)
@@ -715,7 +751,7 @@ window.__ModuleLoader__.load({
               : parts,
             h('div', { className: 'ocg-tooltip-total', key: 'total' }, [
               h('span', { key: 'label' }, t('dayTotal')),
-              h('span', { key: 'value' }, money(hovered.amount)),
+              h('span', { key: 'value' }, hovered.models.some(entry => entry.unpricedRecords) ? t('pricePending') : money(hovered.amount)),
             ]),
           ])
         })()
@@ -796,9 +832,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'ocg-quota-hint', key: 'scope' }, Number.isFinite(data.total.allowance?.percent)
             ? t('allowanceHint').replace('{plan}', ({ go: 'Go', 'go-plus': 'Go Plus', 'go-teams': 'Go Teams' })[data.total.allowance.plan] ?? data.total.allowance.plan)
             : t('allowanceUnavailable')),
-          data.total.models.length === 0
-            ? h('div', { className: 'ocg-empty', key: 'empty' }, t('noUsage'))
-            : h('details', { className: 'ocg-model-details', key: 'models' }, [
+          h('details', { className: 'ocg-model-details', key: 'models' }, [
               h('summary', { className: 'ocg-model-summary', key: 'summary' }, [
                 h('span', { className: 'ocg-model-summary-label', key: 'label' }, t('modelBreakdown').replace('{count}', String(data.total.models.length))),
                 h('span', { className: 'ocg-model-expand', key: 'expand' }, t('expandModels')),
@@ -807,13 +841,22 @@ window.__ModuleLoader__.load({
               ]),
               h('div', { className: 'ocg-spend-total', key: 'spend-total', title: t('scopeHint') }, [
                 h('span', { key: 'label' }, t('total')),
-                h('span', { key: 'amount' }, money(data.total.amount)),
+                h('span', { key: 'amount' }, data.total.unpricedRecords ? `${money(data.total.amount)} *` : money(data.total.amount)),
               ]),
+              data.total.models.length === 0 ? h('div', { className: 'ocg-empty', key: 'empty' }, t('noUsage')) : null,
               h('ul', { className: 'ocg-models', key: 'list' }, data.total.models.map(entry => h('li', { className: 'ocg-model', key: entry.id }, [
                 h('i', { className: 'ocg-dot', key: 'dot', style: { background: entry.color } }),
                 h('span', { className: 'ocg-model-name', key: 'name' }, entry.name),
-                h('span', { className: 'ocg-model-amount', key: 'amount' }, money(entry.amount)),
+                h('span', { className: 'ocg-model-amount', key: 'amount' }, entry.unpricedRecords ? t('pricePending') : money(entry.amount)),
               ]))),
+              data.pricing ? h('div', { className: 'ocg-pricing', key: 'pricing', role: 'status' }, [
+                h('span', { key: 'source' }, t(data.pricing.source === 'official-cache' ? 'priceOfficial' : 'priceBuiltin').replace('{count}', String(data.pricing.modelCount))),
+                data.pricing.checkedAt ? h('span', { key: 'time' }, t('priceUpdated').replace('{time}', beijingTimestamp(new Date(data.pricing.checkedAt).toISOString()))) : null,
+                h('button', { key: 'refresh', type: 'button', disabled: pricingBusy || data.pricing.loading, onClick: () => { void refreshPricing() } }, t(pricingBusy || data.pricing.loading ? 'priceRefreshing' : 'priceRefresh')),
+                pricingError || data.pricing.error ? h('span', { key: 'error', className: 'ocg-pricing-note' }, t('priceFailed')) : null,
+                data.total.unpricedRecords ? h('span', { key: 'pending', className: 'ocg-pricing-note' }, t('pricePartial')) : null,
+                data.total.historicalEstimates ? h('span', { key: 'historical', className: 'ocg-pricing-note' }, t('priceHistorical')) : null,
+              ]) : null,
             ]),
         ])
 

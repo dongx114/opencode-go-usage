@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { apply } from './index.js'
+import { apply as applyPlugin } from './index.js'
+const apply = (ctx, config = {}) => applyPlugin(ctx, { ...config, priceAutoUpdate: false })
 import { MODEL_BY_ID, MODELS, ratesFor, priceMultiplierFor } from './prices.js'
 import { PLANS, monthlyPoolFor } from './allowance.js'
 

@@ -2,8 +2,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { CURRENCY, MODEL_BY_ID, PRICE_UNIT, colorFor, displayNameFor, ratesFor } from './prices.js'
-import { allowanceFor } from './allowance.js'
+import { CURRENCY, PRICE_UNIT } from './prices.js'
+import { PLANS } from './allowance.js'
+import { createPricingCatalog, REFRESH_MS } from './pricing.js'
 
 /** Default for existing installations; the saved statistics setting overrides it. */
 export const START_AT = Date.parse('2026-11-23T00:01:00+08:00')
@@ -161,7 +162,7 @@ async function fetchQuota(key) {
       headers: {
         authorization: `Bearer ${key}`,
         accept: 'application/json',
-        'user-agent': 'dsh-opencode-go-usage/0.2.10',
+        'user-agent': 'dsh-opencode-go-usage/0.2.11',
       },
       signal: controller.signal,
       redirect: 'follow',
@@ -262,13 +263,8 @@ function usageOf(event) {
   return undefined
 }
 
-function costOf(row) {
+function costOf(row, rates) {
   const { cacheHit = 0, cacheMiss = 0, output = 0 } = row.tokens ?? {}
-  // Resolve once from the catalog and the original event time. This also
-  // reprices pre-0.2.6 rows without rewriting their saved rate snapshots.
-  const rates = MODEL_BY_ID.has(row.model)
-    ? ratesFor(row.model, row.at)
-    : row.rates ?? {}
   return (
     cacheHit * (rates.cacheHit ?? 0) / 1_000_000
     + cacheMiss * (rates.cacheMiss ?? 0) / 1_000_000
@@ -276,16 +272,12 @@ function costOf(row) {
   )
 }
 
-function nameOf(row) {
-  return MODEL_BY_ID.get(row.model)?.name ?? row.name ?? row.model
-}
-
 function tokenTotal(row) {
   const { cacheHit = 0, cacheMiss = 0, output = 0 } = row.tokens ?? {}
   return cacheHit + cacheMiss + output
 }
 
-function buildRecord(sessionId, event, state, usage) {
+function buildRecord(sessionId, event, state, usage, catalog) {
   // A settled answer owns its actual model identity. A request header is only
   // the fallback for attempts (or older messages) without a source envelope.
   const source = event.data?.message?.source
@@ -299,9 +291,10 @@ function buildRecord(sessionId, event, state, usage) {
   const cacheMiss = nonNegative(usage?.inputTokens) + nonNegative(usage?.cacheWriteTokens)
   const output = nonNegative(usage?.outputTokens)
   if (cacheHit + cacheMiss + output === 0) return undefined
-  const rates = ratesFor(model, event.time)
+  const tokens = { cacheHit, cacheMiss, output }
+  const quote = catalog.quote(model, event.time, tokens)
   return {
-    v: 1,
+    v: 2,
     id: `${sessionId}:${event.seq}`,
     at: event.time,
     session: sessionId,
@@ -309,9 +302,10 @@ function buildRecord(sessionId, event, state, usage) {
     kind: event.type === 'assistant/message' ? 'message' : 'attempt',
     provider: PROVIDER,
     model,
-    name: displayNameFor(model),
-    rates,
-    tokens: { cacheHit, cacheMiss, output },
+    name: quote?.name ?? catalog.name(model),
+    rates: quote?.rates ?? null,
+    pricing: { source: quote?.source ?? 'unavailable', pools: quote?.pools ?? {}, historicalEstimate: quote?.historicalEstimate === true },
+    tokens,
   }
 }
 
@@ -361,6 +355,13 @@ export function apply(ctx, config = {}) {
   } catch (error) {
     ctx.logger?.warn?.(`opencode-go-usage: cannot create ${dataDir}: ${String(error)}`)
   }
+  const catalog = createPricingCatalog({ directory: dataDir, enabled: config.priceAutoUpdate !== false })
+  ctx.effect(() => {
+    void catalog.refresh()
+    const timer = setInterval(() => { void catalog.refresh() }, REFRESH_MS)
+    timer.unref?.()
+    return () => { clearInterval(timer); catalog.close() }
+  })
 
   try {
     const settings = JSON.parse(fs.readFileSync(settingsFile, 'utf8'))
@@ -402,6 +403,7 @@ export function apply(ctx, config = {}) {
   }
 
   const append = row => {
+    if (row.pricing.source === 'unavailable') void catalog.refresh({ missing: true })
     const old = rows.get(row.id)
     if (old !== undefined && old.provider === row.provider && old.model === row.model
       && old.at === row.at && old.kind === row.kind
@@ -430,7 +432,7 @@ export function apply(ctx, config = {}) {
     }
     const usage = usageOf(event)
     if (usage === undefined) return
-    const row = buildRecord(session.id, event, state, usage)
+    const row = buildRecord(session.id, event, state, usage, catalog)
     if (row !== undefined) append(row)
   })
 
@@ -472,7 +474,7 @@ export function apply(ctx, config = {}) {
             if (event.seq < inheritedCut) continue
             const usage = usageOf(event)
             if (usage === undefined) continue
-            const row = buildRecord(snapshot.header.id, event, state, usage)
+            const row = buildRecord(snapshot.header.id, event, state, usage, catalog)
             if (row !== undefined) append(row)
           }
         }
@@ -508,23 +510,33 @@ export function apply(ctx, config = {}) {
     }
     let totalAmount = 0
     let recordCount = 0
+    let fraction = 0, unpricedRecords = 0, historicalEstimates = 0
+    const unavailableModels = new Set()
 
     for (const row of rows.values()) {
       if (!Number.isFinite(row.at) || row.at < statisticsStartAt || row.at > now) continue
       const tokens = tokenTotal(row)
       if (tokens === 0) continue
-      const amount = costOf(row)
+      const quote = catalog.resolve(row)
+      const amount = quote ? costOf(row, quote.rates) : 0
+      const pool = quote?.pools?.[plan]
+      if (!quote) unpricedRecords += 1
+      if (quote?.historicalEstimate || row.pricing?.historicalEstimate) historicalEstimates += 1
+      if (quote && pool > 0) fraction += amount / pool
+      else if (!quote || pool !== 0 || amount !== 0) unavailableModels.add(row.model)
       recordCount += 1
 
       const totalEntry = totalModels.get(row.model) ?? {
         id: row.model,
-        name: nameOf(row),
+        name: quote?.name ?? catalog.name(row.model),
         amount: 0,
         tokens: 0,
-        color: colorFor(row.model),
+        color: catalog.color(row.model),
+        unpricedRecords: 0,
       }
       totalEntry.amount += amount
       totalEntry.tokens += tokens
+      if (!quote) totalEntry.unpricedRecords += 1
       totalModels.set(row.model, totalEntry)
       totalAmount += amount
 
@@ -534,13 +546,15 @@ export function apply(ctx, config = {}) {
         if (day !== undefined) {
           const dayEntry = day.models.get(row.model) ?? {
             id: row.model,
-            name: nameOf(row),
+            name: quote?.name ?? catalog.name(row.model),
             amount: 0,
             tokens: 0,
-            color: colorFor(row.model),
+            color: catalog.color(row.model),
+            unpricedRecords: 0,
           }
           dayEntry.amount += amount
           dayEntry.tokens += tokens
+          if (!quote) dayEntry.unpricedRecords += 1
           day.models.set(row.model, dayEntry)
           day.amount += amount
           windowModels.set(row.model, dayEntry.color)
@@ -557,6 +571,7 @@ export function apply(ctx, config = {}) {
       amount: entry.amount,
       tokens: entry.tokens,
       color: entry.color,
+      unpricedRecords: entry.unpricedRecords,
     }))
     const dayList = days.map(day => ({
       date: day.date,
@@ -567,6 +582,7 @@ export function apply(ctx, config = {}) {
         amount: entry.amount,
         tokens: entry.tokens,
         color: entry.color,
+        unpricedRecords: entry.unpricedRecords,
       })),
     }))
 
@@ -578,10 +594,14 @@ export function apply(ctx, config = {}) {
       currency: CURRENCY,
       unit: PRICE_UNIT,
       recordCount,
-      total: { amount: totalAmount, models: totalList, allowance: allowanceFor(totalList, plan) },
+      pricing: catalog.status(),
+      total: { amount: totalAmount, models: totalList, unpricedRecords, historicalEstimates, allowance: {
+        plan, percent: PLANS.includes(plan) && unavailableModels.size === 0 ? fraction * 100 : null,
+        unavailableModels: [...unavailableModels],
+      } },
       days: dayList,
       legend: [...windowModels.entries()]
-        .map(([id, color]) => ({ id, name: displayNameFor(id), color }))
+        .map(([id, color]) => ({ id, name: catalog.name(id), color }))
         .sort((left, right) => left.name.localeCompare(right.name)),
     }
   }
@@ -606,6 +626,12 @@ export function apply(ctx, config = {}) {
         url = new URL(req.url ?? '/', 'http://localhost')
       } catch {
         return json(res, 400, { error: 'bad-request' })
+      }
+
+      if (url.pathname === '/api/opencode-go-usage/pricing/refresh') {
+        if (req.method !== 'POST') return json(res, 405, { error: 'method-not-allowed' })
+        const ok = await catalog.refresh({ force: true })
+        return json(res, 200, { ok, pricing: catalog.status() })
       }
 
       if (url.pathname === '/api/opencode-go-usage/settings') {
@@ -688,6 +714,7 @@ export function apply(ctx, config = {}) {
       if (url.pathname !== '/api/opencode-go-usage/summary') return json(res, 404, { error: 'not-found' })
       if (req.method !== 'GET') return json(res, 405, { error: 'method-not-allowed' })
       await refresh()
+      if ([...rows.values()].some(row => !catalog.resolve(row))) await catalog.refresh({ missing: true })
       json(res, 200, summarize(url.searchParams.get('end') ?? undefined))
     },
   }))
