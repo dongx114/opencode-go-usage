@@ -65,12 +65,12 @@ GitHub 地址安装需要本机有 `git`。没有 `git` 时可以下载源码 ZI
    }
    ```
 
-   当前版本输出 `dsh-opencode-go-usage-0.2.9.tgz`。打包只需要 Node.js/npm，无需先执行 `npm install` 或构建。
+   当前版本输出 `dsh-opencode-go-usage-0.2.10.tgz`。打包只需要 Node.js/npm，无需先执行 `npm install` 或构建。
 
 3. **首次安装**：打开 DSH 的 **插件 → 添加插件**，填入刚生成的 `.tgz` 文件的绝对路径，安装并启用该插件。不要填写源码目录。例如：
 
    ```text
-   C:\Users\你的用户名\.dsh\plugins\local-packages\dsh-opencode-go-usage-0.2.9.tgz
+   C:\Users\你的用户名\.dsh\plugins\local-packages\dsh-opencode-go-usage-0.2.10.tgz
    ```
 
 4. 重新加载 DSH，进入 **更多 → 设置 → 用量消耗**。确认安装正常后，外部源码目录可以移动或删除。
@@ -89,7 +89,7 @@ GitHub 地址安装需要本机有 `git`。没有 `git` 时可以下载源码 ZI
    $profileDir = Join-Path $dshHome 'profiles\web'
    Push-Location $profileDir
    try {
-     pnpm add 'file:../../plugins/local-packages/dsh-opencode-go-usage-0.2.9.tgz' --ignore-scripts
+     pnpm add 'file:../../plugins/local-packages/dsh-opencode-go-usage-0.2.10.tgz' --ignore-scripts
      if ($LASTEXITCODE -ne 0) { throw '插件安装失败，请先解决错误。' }
      node -p "require('node:fs').realpathSync('node_modules/dsh-opencode-go-usage')"
    } finally {
@@ -182,7 +182,7 @@ GitHub 地址安装需要本机有 `git`。没有 `git` 时可以下载源码 ZI
 
 - 默认套餐为 `go`；Go Plus 和 Go Teams 分别使用 `go-plus`、`go-teams`。需要修改套餐时，在源码 `cordis.patch.yml` 中把此插件的 `config: {}` 改成 `config: { plan: go-plus }` 或 `config: { plan: go-teams }`，再按独立安装流程打包、安装。后端 `apply` 的 `config.plan` 决定所用的额度池；官方百分比接口不返回套餐类型，插件不会根据 key 猜测套餐。
 - 额度池快照核验日期为 **2026-12-14**，保存在 `allowance.js`；官方变更后需要更新此表。免费模型不消耗额度；遇到未知额度池则顶部显示 `--` 并提示，仍保留美元明细，不把未知模型当作零消耗。
-- 累计区间沿用页面标注的北京时间 **11-23 00:01 起累计**，不按月清零，也不限制在 100% 内。因此它是本机对话的累计额度估算，不替代下方官方当前 5 小时、周、月额度结果。
+- 累计区间采用页面设置的统计起点，默认北京时间 **2026-11-23 00:01**，不按月清零，也不限制在 100% 内。因此它是本机对话的累计额度估算，不替代下方官方当前 5 小时、周、月额度结果。
 - 展开区新增的美元总消耗、每个模型的金额、每日图表、悬停提示和官方额度条均保持美元/百分比的原有含义。切换套餐只影响顶部折算比例，不改写账本或改变美元金额。
 
 ### 模型消费金额
@@ -224,13 +224,27 @@ MiniMax M4 每百万 token 的缓存命中 / 未命中输入 / 输出价格为 *
 
 ## 数据来源与统计区间
 
-- 统计区间：北京时间 **2026-11-23 00:01** 起至当前时刻。
+- 统计区间：用户选择的起点至当前时刻，默认北京时间 **2026-11-23 00:01**。起点本身包含在统计中。
 - 数据来源：DeepSeek Harness 的 Session 事件。每条带 `usage` 的 `assistant/message`，以及带 usage 流的 `assistant/attempt`，在 `request/header` 的 provider 为 `opencode-go` 时记入账本。
 - 插件启动及页面刷新统计时会回填会话；按持久化版本跳过未变化的会话，补入启动后新建、继续使用或由另一 DSH 进程写入的会话。
 - 实时监听当前 DSH 进程的新事件；模型归属优先采用回答自身的实际模型来源。历史扫描不会覆盖更新的实时模型选择。
 - 同一事件按 `sessionId:seq` 去重；发现旧记录归属错误时追加更正，汇总只采用该事件的最新记录。
 - 账本保存在 `$DSH_HOME/storages/opencode-go-usage/usage.jsonl`（默认 `~/.dsh/storages/opencode-go-usage/usage.jsonl`）。
 - 所有自然日按 UTC+8 切分。
+
+### 选择统计起点（0.2.10 起）
+
+1. 打开 **更多 → 设置 → 用量消耗**，点击「总消耗额度」旁的「北京时间 … 起累计」。
+2. 在展开的编辑框中选择日期和时间（精确到分钟，统一按北京时间解释）。
+3. 点击「保存」后，页面立即重新读取总额度、美元总额、模型明细和每日图表；点击「取消」放弃未保存的修改。平时编辑框隐藏，保留紧凑布局。
+
+设置保存到 `$DSH_HOME/storages/opencode-go-usage/settings.json`，格式为 `{ "v": 1, "startAt": "UTC ISO timestamp" }`。刷新、关闭设置页或重启 DSH 后继续使用。保存失败不会改变原起点，页面保留输入以便重试；未来时间和无效日期会被拒绝。
+
+统计起点只筛选展示，不截断、删除或改写账本。采集与回填已不再以 11 月 23 日为硬限制，因而可以选择更早的时间，显示 DSH 仍然保留的历史调用；已删除的会话及其他软件的调用无法从本机恢复。切换范围会复用已扫描会话的版本缓存，不反复扫描未变化的文件。每日图表仍是终止日期前 7 天，在起点之前的部分显示为空。
+
+下方官方 5 小时、周、月订阅额度按官方接口显示，不随本机统计起点变化。本机起点设置与 API key、模型提供商配置相互独立。
+
+测试覆盖：`test-statistics-start.mjs` 验证默认值、早期会话回填、边界、范围外实时采集、重启、请求校验及保存失败完整性；`test-start-client.mjs` 验证编辑、取消、北京时间转换、错误反馈和自动刷新。
 
 统计范围是当前 DSH 用户目录中的对话，不是 OpenCode 账号的完整账单。其他软件、其他设备、直接 API 调用和未保存为 DSH 会话的模型连接测试，不会自动进入本机对话统计；官方控制台可能包含这些消耗。
 

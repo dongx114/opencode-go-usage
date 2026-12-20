@@ -1,10 +1,11 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { randomUUID } from 'node:crypto'
 import { CURRENCY, MODEL_BY_ID, PRICE_UNIT, colorFor, displayNameFor, ratesFor } from './prices.js'
 import { allowanceFor } from './allowance.js'
 
-/** The requested statistics window begins at 2026-11-23 00:01 Beijing time. */
+/** Default for existing installations; the saved statistics setting overrides it. */
 export const START_AT = Date.parse('2026-11-23T00:01:00+08:00')
 export const BEIJING_OFFSET = 8 * 60 * 60 * 1000
 const DAY = 24 * 60 * 60 * 1000
@@ -160,7 +161,7 @@ async function fetchQuota(key) {
       headers: {
         authorization: `Bearer ${key}`,
         accept: 'application/json',
-        'user-agent': 'dsh-opencode-go-usage/0.2.9',
+        'user-agent': 'dsh-opencode-go-usage/0.2.10',
       },
       signal: controller.signal,
       redirect: 'follow',
@@ -240,6 +241,14 @@ function nonNegative(value) {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0
 }
 
+/** Accept a canonical UTC instant, never an ambiguous machine-local time. */
+export function normalizeStartAt(value, now = Date.now()) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value)) return undefined
+  const at = Date.parse(value)
+  if (!Number.isFinite(at) || at < 0 || at > now || new Date(at).toISOString() !== value) return undefined
+  return at
+}
+
 function usageOf(event) {
   const direct = event.data?.usage
   if (direct !== undefined) return direct
@@ -283,7 +292,9 @@ function buildRecord(sessionId, event, state, usage) {
   const provider = typeof source?.provider === 'string' ? source.provider : state.provider
   const model = typeof source?.model === 'string' ? source.model : state.model
   if (provider !== PROVIDER || typeof model !== 'string' || model.length === 0) return undefined
-  if (typeof event.time !== 'number' || event.time < START_AT) return undefined
+  // Collection is independent of the display range, so moving the start back
+  // can reveal older history without losing calls made outside the range.
+  if (typeof event.time !== 'number' || !Number.isFinite(event.time) || event.time < 0) return undefined
   const cacheHit = nonNegative(usage?.cacheReadTokens)
   const cacheMiss = nonNegative(usage?.inputTokens) + nonNegative(usage?.cacheWriteTokens)
   const output = nonNegative(usage?.outputTokens)
@@ -339,6 +350,8 @@ export function apply(ctx, config = {}) {
   }
   const dataDir = path.join(resolveHome(), 'storages', 'opencode-go-usage')
   const ledger = path.join(dataDir, 'usage.jsonl')
+  const settingsFile = path.join(dataDir, 'settings.json')
+  let statisticsStartAt = START_AT
   const rows = new Map()
   const headers = new Map()
   const scannedRevisions = new Map()
@@ -347,6 +360,15 @@ export function apply(ctx, config = {}) {
     fs.mkdirSync(dataDir, { recursive: true })
   } catch (error) {
     ctx.logger?.warn?.(`opencode-go-usage: cannot create ${dataDir}: ${String(error)}`)
+  }
+
+  try {
+    const settings = JSON.parse(fs.readFileSync(settingsFile, 'utf8'))
+    const savedStart = normalizeStartAt(settings.startAt)
+    if (settings.v !== 1 || savedStart === undefined) throw new Error('invalid statistics settings')
+    statisticsStartAt = savedStart
+  } catch (error) {
+    if (error?.code !== 'ENOENT') ctx.logger?.warn?.('opencode-go-usage: cannot read statistics settings; using default start')
   }
 
   try {
@@ -422,27 +444,17 @@ export function apply(ctx, config = {}) {
       ctx.logger?.warn?.(`opencode-go-usage: cannot list sessions: ${String(error)}`)
       return
     }
-    let live = new Set()
-    try {
-      live = new Set(ctx.sessions.list().map(session => session.id))
-    } catch {
-      // A missing live registry only narrows the backfill; new events still arrive live.
-    }
     for (const snapshot of snapshots) {
-      const createdAt = snapshot.header?.createdAt ?? 0
-      let fileTime = 0
       let fileRevision
       const location = snapshot.location
       if (location?.kind === 'jsonl' && typeof location.path === 'string') {
         try {
           const stat = fs.statSync(location.path)
-          fileTime = stat.mtimeMs
           fileRevision = `${stat.mtimeMs}:${stat.size}`
         } catch {
           // A session removed between list and stat simply has no new usage.
         }
       }
-      if (createdAt < START_AT && fileTime < START_AT && !live.has(snapshot.header.id)) continue
       const revision = snapshot.revision ?? fileRevision
       if (revision !== undefined && scannedRevisions.get(snapshot.header.id) === revision) continue
       let handle
@@ -498,7 +510,7 @@ export function apply(ctx, config = {}) {
     let recordCount = 0
 
     for (const row of rows.values()) {
-      if (row.at < START_AT || row.at > now) continue
+      if (!Number.isFinite(row.at) || row.at < statisticsStartAt || row.at > now) continue
       const tokens = tokenTotal(row)
       if (tokens === 0) continue
       const amount = costOf(row)
@@ -562,7 +574,7 @@ export function apply(ctx, config = {}) {
       updatedAt: now,
       today,
       endDate: end,
-      startAt: new Date(START_AT).toISOString(),
+      startAt: new Date(statisticsStartAt).toISOString(),
       currency: CURRENCY,
       unit: PRICE_UNIT,
       recordCount,
@@ -594,6 +606,32 @@ export function apply(ctx, config = {}) {
         url = new URL(req.url ?? '/', 'http://localhost')
       } catch {
         return json(res, 400, { error: 'bad-request' })
+      }
+
+      if (url.pathname === '/api/opencode-go-usage/settings') {
+        if (req.method === 'GET') return json(res, 200, { ok: true, startAt: new Date(statisticsStartAt).toISOString() })
+        if (req.method !== 'PUT') return json(res, 405, { error: 'method-not-allowed' })
+        let body
+        try {
+          const text = await readBoundedBody(req)
+          if (text === null) return json(res, 413, { error: 'too-large' })
+          body = JSON.parse(text)
+        } catch {
+          return json(res, 400, { error: 'bad-request' })
+        }
+        const nextStart = normalizeStartAt(body?.startAt)
+        if (nextStart === undefined) return json(res, 400, { error: 'invalid-start' })
+        const temporary = `${settingsFile}.${randomUUID()}.tmp`
+        try {
+          fs.writeFileSync(temporary, JSON.stringify({ v: 1, startAt: new Date(nextStart).toISOString() }) + '\n', { flag: 'wx', mode: 0o600 })
+          fs.renameSync(temporary, settingsFile)
+          statisticsStartAt = nextStart
+        } catch {
+          return json(res, 503, { error: 'settings-storage' })
+        } finally {
+          try { fs.unlinkSync(temporary) } catch { /* Renamed files no longer exist. */ }
+        }
+        return json(res, 200, { ok: true, startAt: new Date(statisticsStartAt).toISOString() })
       }
 
       if (url.pathname === '/api/opencode-go-usage/quota-key') {

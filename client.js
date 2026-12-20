@@ -58,6 +58,14 @@ window.__ModuleLoader__.load({
         collapseModels: '收起',
         scopeHint: '仅统计本机 DSH 对话，金额按 token 单价及峰谷规则估算',
         since: '北京时间 {time} 起累计',
+        editStart: '修改统计起点',
+        startLabel: '统计起点（北京时间）',
+        startSave: '保存',
+        startSaving: '保存中…',
+        startCancel: '取消',
+        startHelp: '按所选时间重算额度、金额和图表，历史记录会保留',
+        startInvalid: '请选择有效的过去时间（北京时间）',
+        startSaveFailed: '统计起点保存失败，请重试',
         daily: '每日消耗',
         last7: '近 7 天',
         endDate: '显示终止日期',
@@ -111,6 +119,14 @@ window.__ModuleLoader__.load({
         collapseModels: 'Collapse',
         scopeHint: 'Local DSH conversations only; estimated using token rates and peak/off-peak rules',
         since: 'Since {time} UTC+8',
+        editStart: 'Change statistics start',
+        startLabel: 'Statistics start (UTC+8)',
+        startSave: 'Save',
+        startSaving: 'Saving…',
+        startCancel: 'Cancel',
+        startHelp: 'Recalculate allowance, spend and chart from this time; history is retained',
+        startInvalid: 'Choose a valid past time in UTC+8',
+        startSaveFailed: 'Could not save the statistics start; try again',
         daily: 'Daily spend',
         last7: 'Last 7 days',
         endDate: 'End date',
@@ -138,6 +154,15 @@ window.__ModuleLoader__.load({
 .ocg-card-total>.ocg-quota-hint{grid-column:1 / -1;margin-top:2px}
 .ocg-card-total>.ocg-model-details,.ocg-card-total>.ocg-empty{grid-column:1 / -1}
 .ocg-card-total>.ocg-model-details{margin-top:10px;padding-top:8px}
+.ocg-start-edit{padding:0;border:0;border-bottom:1px dotted currentcolor;background:none;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;line-height:16px;font-weight:400;text-align:left;cursor:pointer}
+.ocg-start-edit:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#4F7CFF);outline-offset:3px}
+.ocg-start-form{grid-column:1 / -1;display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:6px 0;font-size:12px;line-height:18px}
+.ocg-start-form input{min-width:0;max-width:100%;box-sizing:border-box;border:0.5px solid var(--dsw-alias-border-l2);border-radius:6px;padding:5px 7px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit}
+.ocg-start-form button{border:0;border-radius:6px;padding:5px 10px;font:inherit;cursor:pointer;background:var(--dsw-alias-brand-primary,#4F7CFF);color:var(--dsw-alias-label-primary-foreground,light-dark(#fff,#000))}
+.ocg-start-form button[type='button']{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary)}
+.ocg-start-form button:disabled{opacity:.55;cursor:default}
+.ocg-start-help,.ocg-start-error{flex-basis:100%;font-size:11px;color:var(--dsw-alias-label-secondary)}
+.ocg-start-error{color:var(--dsw-alias-state-error-primary,#d64545)}
 .ocg-model-details{margin-top:16px;padding-top:12px;border-top:1px solid var(--dsw-alias-border-l1)}
 .ocg-model-summary{display:flex;align-items:center;gap:8px;padding:3px 0;border-radius:4px;list-style:none;cursor:pointer;font-size:13px;line-height:22px}
 .ocg-model-summary::-webkit-details-marker{display:none}
@@ -260,6 +285,11 @@ window.__ModuleLoader__.load({
       return `${pad(shifted.getUTCMonth() + 1)}-${pad(shifted.getUTCDate())} ${pad(shifted.getUTCHours())}:${pad(shifted.getUTCMinutes())}`
     }
 
+    function beijingDateTime(value) {
+      const at = new Date(value).getTime()
+      return Number.isFinite(at) ? new Date(at + 8 * 60 * 60 * 1000).toISOString().slice(0, 16) : ''
+    }
+
     function quotaTone(percent) {
       if (!Number.isFinite(percent)) return 'var(--dsw-alias-border-l2)'
       if (percent >= 90) return 'var(--dsw-alias-state-error-primary,#d64545)'
@@ -367,9 +397,43 @@ window.__ModuleLoader__.load({
         const [quotaStatus, setQuotaStatus] = useState('idle')
         const [quotaError, setQuotaError] = useState('')
         const [savedKey, setSavedKey] = useState(false)
+        const [editingStart, setEditingStart] = useState(false)
+        const [draftStart, setDraftStart] = useState('')
+        const [startStatus, setStartStatus] = useState('idle')
+        const [startError, setStartError] = useState('')
         const savedKeyRef = useRef(false)
         const keyEdited = useRef(false)
         const quotaRequest = useRef(0)
+
+        const saveStart = useCallback(async () => {
+          const at = typeof draftStart === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(draftStart)
+            ? Date.parse(`${draftStart}:00+08:00`) : NaN
+          if (!Number.isFinite(at) || at < 0 || at > Date.now() || beijingDateTime(at) !== draftStart) {
+            setStartError('startInvalid')
+            return
+          }
+          setStartStatus('saving')
+          setStartError('')
+          try {
+            const response = await fetch('/api/opencode-go-usage/settings', {
+              method: 'PUT', cache: 'no-store', headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ startAt: new Date(at).toISOString() }),
+            })
+            const body = await response.json()
+            if (!response.ok || body?.ok !== true) {
+              const failure = new Error('save-start')
+              failure.code = body?.error
+              throw failure
+            }
+            setEditingStart(false)
+            setHover(-1)
+            setAttempt(value => value + 1)
+          } catch (reason) {
+            setStartError(reason?.code === 'invalid-start' ? 'startInvalid' : 'startSaveFailed')
+          } finally {
+            setStartStatus('idle')
+          }
+        }, [draftStart])
 
         const queryQuota = useCallback(async rawKey => {
           const requestId = quotaRequest.current + 1
@@ -701,9 +765,34 @@ window.__ModuleLoader__.load({
         const totalCard = h('section', { className: 'ocg-card ocg-card-total', key: 'total' }, [
           h('div', { className: 'ocg-card-head', key: 'head' }, h('span', { className: 'ocg-card-title', key: 'title' }, [
             t('totalAllowance'),
-            h('small', { key: 'since' }, t('since').replace('{time}', beijingTimestamp(data.startAt))),
+            h('button', {
+              className: 'ocg-start-edit', key: 'since', type: 'button', title: t('editStart'),
+              'aria-label': `${t('editStart')}: ${t('since').replace('{time}', beijingDateTime(data.startAt).replace('T', ' '))}`,
+              'aria-expanded': Boolean(editingStart), 'aria-controls': 'ocg-start-form',
+              onClick: () => {
+                setDraftStart(beijingDateTime(data.startAt))
+                setStartError('')
+                setEditingStart(true)
+              },
+            }, t('since').replace('{time}', beijingDateTime(data.startAt).replace('T', ' '))),
           ])),
           h('div', { className: 'ocg-total', key: 'allowance' }, Number.isFinite(data.total.allowance?.percent) ? `${data.total.allowance.percent.toFixed(2)}%` : '--'),
+          editingStart ? h('form', {
+            className: 'ocg-start-form', id: 'ocg-start-form', key: 'start-form',
+            onSubmit: event => { event.preventDefault(); void saveStart() },
+          }, [
+            h('label', { htmlFor: 'ocg-start-input', key: 'label' }, t('startLabel')),
+            h('input', {
+              id: 'ocg-start-input', key: 'input', type: 'datetime-local', required: true, step: 60,
+              value: draftStart, min: '1970-01-01T08:00', max: beijingDateTime(Date.now()),
+              disabled: startStatus === 'saving',
+              onChange: event => { setDraftStart(event.target.value); setStartError('') },
+            }),
+            h('button', { key: 'save', type: 'submit', disabled: startStatus === 'saving' }, t(startStatus === 'saving' ? 'startSaving' : 'startSave')),
+            h('button', { key: 'cancel', type: 'button', disabled: startStatus === 'saving', onClick: () => setEditingStart(false) }, t('startCancel')),
+            h('div', { className: 'ocg-start-help', key: 'help' }, t('startHelp')),
+            startError ? h('div', { className: 'ocg-start-error', role: 'alert', key: 'error' }, t(startError)) : null,
+          ]) : null,
           h('div', { className: 'ocg-quota-hint', key: 'scope' }, Number.isFinite(data.total.allowance?.percent)
             ? t('allowanceHint').replace('{plan}', ({ go: 'Go', 'go-plus': 'Go Plus', 'go-teams': 'Go Teams' })[data.total.allowance.plan] ?? data.total.allowance.plan)
             : t('allowanceUnavailable')),
