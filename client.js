@@ -3,7 +3,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const h = React.createElement
-    const { useCallback, useEffect, useRef, useState, useSyncExternalStore } = React
+    const { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } = React
 
     const NS = 'opencode-go-usage'
     const STYLE_ID = 'dsh-opencode-go-usage-style'
@@ -85,6 +85,11 @@ window.__ModuleLoader__.load({
         pricePending: '价格待补全',
         pricePartial: '部分调用价格待补全，金额仅含已知部分',
         priceHistorical: '部分旧模型调用按首次获取的价格估算',
+        sidebarLabel: 'OpenCode Go 剩余额度',
+        sidebarMonthly: '月额度剩余 {percent}',
+        sidebarRemaining: '剩余 {percent}',
+        sidebarNoKey: '请先在设置 → 用量消耗中保存 OpenCode Go API key',
+        sidebarOffline: '暂时无法更新，显示上次查询结果',
       },
       en: {
         sectionLabel: 'Usage spend',
@@ -155,10 +160,36 @@ window.__ModuleLoader__.load({
         pricePending: 'Price pending',
         pricePartial: 'Some prices are pending; amounts include priced calls only',
         priceHistorical: 'Some older calls use the first observed price as an estimate',
+        sidebarLabel: 'OpenCode Go remaining quota',
+        sidebarMonthly: 'Monthly quota remaining {percent}',
+        sidebarRemaining: '{percent} remaining',
+        sidebarNoKey: 'Save an OpenCode Go API key in Settings → Usage spend first',
+        sidebarOffline: 'Cannot update now; showing the last result',
       },
     }
 
+    const FOOT = '[data-slot="sidebar"] div:has(>div>[data-slot="sidebar.settings"]):has(>div>[data-slot="sidebar.footer.action"] .ocg-sidebar[data-wide="true"])'
     const CSS = `
+${FOOT}{flex-direction:row;align-items:center;gap:0}
+${FOOT}>div:has(>[data-slot="sidebar.settings"]){order:0;flex:1 1 0%;width:0;min-width:0}
+${FOOT}>div:has(>[data-slot="sidebar.footer.action"]){order:1;flex:0 0 auto;width:auto;min-width:0}
+.ocg-sidebar{display:flex;align-items:center;justify-content:center;flex:none;margin:0 10px 0 0}
+.ocg-sidebar[data-wide="false"]{margin:0 0 6px}
+.ocg-sidebar-trigger{position:relative;display:grid;place-items:center;box-sizing:border-box;width:36px;height:36px;border:0;border-radius:50%;padding:0;background:none;color:var(--dsw-alias-label-primary);cursor:pointer}
+.ocg-sidebar-trigger:hover,.ocg-sidebar-trigger[aria-expanded="true"]{background:var(--dsw-alias-interactive-bg-hover)}
+.ocg-sidebar-trigger:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#4F7CFF);outline-offset:2px}
+.ocg-sidebar-trigger svg{display:block;width:36px;height:36px;transform:rotate(-90deg)}
+.ocg-sidebar-track{fill:none;stroke:var(--dsw-alias-border-l2,#8885);stroke-width:3}
+.ocg-sidebar-fill{fill:none;stroke:var(--ocg-sidebar-color);stroke-width:3;stroke-linecap:round;transition:stroke-dashoffset .2s ease}
+.ocg-sidebar-trigger[data-stale="true"] .ocg-sidebar-fill{opacity:.6}
+.ocg-sidebar-number{position:absolute;inset:0;display:grid;place-items:center;font-size:9px;line-height:1;font-weight:600;font-variant-numeric:tabular-nums}
+.ocg-sidebar-popover{box-sizing:border-box;position:fixed;inset:auto;margin:0;width:208px;max-width:calc(100vw - 16px);padding:12px 14px;border:.5px solid var(--dsw-alias-border-l2,#8885);border-radius:12px;background:var(--dsw-alias-bg-layer-2,var(--dsw-alias-bg-base));color:var(--dsw-alias-label-primary);box-shadow:0 6px 28px #0003;font-size:13px;line-height:22px}
+.ocg-sidebar-popover::backdrop{background:transparent}
+.ocg-sidebar-popover dl{display:grid;gap:8px;margin:0}
+.ocg-sidebar-popover dl>div{display:flex;align-items:center;justify-content:space-between;gap:18px}
+.ocg-sidebar-popover dt{color:var(--dsw-alias-label-secondary)}
+.ocg-sidebar-popover dd{margin:0;white-space:nowrap;font-variant-numeric:tabular-nums}
+@media(prefers-reduced-motion:reduce){.ocg-sidebar-fill{transition:none}}
 .ocg-page{box-sizing:border-box;display:flex;flex-direction:column;gap:10px;width:100%;max-width:760px;color:var(--dsw-alias-label-primary)}
 .ocg-page h2{margin:0 0 2px;font-size:22px;line-height:30px;font-weight:650;letter-spacing:-.3px}
 .ocg-card{box-sizing:border-box;padding:14px 18px;border:0.5px solid var(--dsw-alias-settings-card-stroke,var(--dsw-alias-border-l1));border-radius:var(--dsw-radius-xl,16px);background:var(--dsw-alias-settings-card-fill,var(--dsw-alias-bg-layer-2))}
@@ -904,6 +935,100 @@ window.__ModuleLoader__.load({
       return Section
     }
 
+    function makeSidebar(locale) {
+      return function SidebarQuota({ wide = true }) {
+        useSyncExternalStore(callback => locale.subscribe(callback), () => locale.getLocale())
+        const t = locale.bind(NS)
+        const panelId = `ocg-sidebar-quota-${useId().replace(/[^\w-]/g, '')}`
+        const [quota, setQuota] = useState(null)
+        const [open, setOpen] = useState(false)
+        const trigger = useRef(null), popup = useRef(null), loadRef = useRef(null)
+        const position = useCallback(() => {
+          const rect = trigger.current?.getBoundingClientRect()
+          if (!rect || !popup.current) return
+          const width = Math.min(208, window.innerWidth - 16)
+          popup.current.style.left = `${Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8))}px`
+          popup.current.style.bottom = `${Math.max(8, window.innerHeight - rect.top + 8)}px`
+        }, [])
+        useEffect(() => {
+          let disposed = false, pending = false
+          const load = async () => {
+            if (disposed || pending || document.visibilityState === 'hidden') return
+            pending = true
+            try {
+              const response = await fetch('/api/opencode-go-usage/quota-status', { cache: 'no-store' })
+              const body = await response.json()
+              if (disposed) return
+              if (response.ok && body?.ok === true) setQuota(body)
+              else setQuota({ configured: body?.configured, windows: [], error: body?.error ?? 'network' })
+            } catch {
+              if (!disposed) setQuota(previous => ({ ...previous, stale: true, error: 'network' }))
+            } finally { pending = false }
+          }
+          loadRef.current = load
+          void load()
+          const timer = setInterval(() => { void load() }, 60_000)
+          const wake = () => { void load() }
+          document.addEventListener('visibilitychange', wake)
+          window.addEventListener('focus', wake)
+          return () => {
+            disposed = true
+            loadRef.current = null
+            clearInterval(timer)
+            document.removeEventListener('visibilitychange', wake)
+            window.removeEventListener('focus', wake)
+          }
+        }, [])
+        useEffect(() => {
+          if (!open) return
+          position()
+          window.addEventListener('resize', position)
+          const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(position) : null
+          const foot = trigger.current?.closest('[data-slot="sidebar.footer.action"]')?.parentElement?.parentElement
+          if (foot) observer?.observe(foot)
+          return () => { window.removeEventListener('resize', position); observer?.disconnect() }
+        }, [open, wide, position])
+        const values = new Map((quota?.windows ?? []).filter(entry => entry.resetsAt == null || Date.parse(entry.resetsAt) > Date.now()).map(entry => [entry.id, entry]))
+        const remaining = id => {
+          const percent = values.get(id)?.percent
+          return Number.isFinite(percent) ? Math.max(0, Math.min(100, 100 - percent)) : null
+        }
+        const percentText = value => value === null ? '--' : `${Math.round(value)}%`
+        const monthly = remaining('monthly')
+        const label = t('sidebarMonthly').replace('{percent}', percentText(monthly))
+        const hint = quota?.configured === false ? t('sidebarNoKey')
+          : quota?.stale || quota?.error ? t('sidebarOffline') : label
+        return h('div', { className: 'ocg-sidebar', 'data-wide': String(wide) }, [
+          h('button', {
+            key: 'trigger', ref: trigger, className: 'ocg-sidebar-trigger', type: 'button',
+            popovertarget: panelId, 'aria-label': `${t('sidebarLabel')} · ${label}`,
+            'aria-haspopup': 'dialog', 'aria-expanded': open, 'aria-controls': panelId,
+            'data-stale': String(Boolean(quota?.stale || quota?.error)), title: hint,
+            style: { '--ocg-sidebar-color': monthly === null ? 'var(--dsw-alias-label-secondary)' : quotaTone(100 - monthly) },
+            onClick: position,
+          }, [
+            h('svg', { key: 'ring', viewBox: '0 0 36 36', 'aria-hidden': true }, [
+              h('circle', { key: 'track', className: 'ocg-sidebar-track', cx: 18, cy: 18, r: 14.5 }),
+              monthly === null || monthly === 0 ? null : h('circle', { key: 'fill', className: 'ocg-sidebar-fill', cx: 18, cy: 18, r: 14.5, pathLength: 100, strokeDasharray: '100', strokeDashoffset: 100 - monthly }),
+            ]),
+            h('span', { key: 'number', className: 'ocg-sidebar-number', 'aria-hidden': true }, percentText(monthly)),
+          ]),
+          h('div', {
+            key: 'popup', ref: popup, id: panelId, popover: 'auto', className: 'ocg-sidebar-popover',
+            role: 'dialog', 'aria-label': t('sidebarLabel'),
+            onToggle: event => {
+              const showing = (event.newState ?? event.nativeEvent?.newState) === 'open'
+              setOpen(showing)
+              if (showing) { position(); void loadRef.current?.() }
+            },
+          }, h('dl', null, QUOTA_WINDOWS.map(spec => h('div', { key: spec.id }, [
+            h('dt', { key: 'label' }, t(spec.label)),
+            h('dd', { key: 'value' }, t('sidebarRemaining').replace('{percent}', percentText(remaining(spec.id)))),
+          ])))),
+        ])
+      }
+    }
+
     return {
       inject: ['slots', 'locale'],
       apply(ctx) {
@@ -930,6 +1055,9 @@ window.__ModuleLoader__.load({
           id: 'opencode-go-usage',
           order: 25,
         }, UsageIcon))
+        ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
+          name: 'sidebar.footer.action', id: 'opencode-go-quota', order: 100,
+        }, makeSidebar(ctx.locale)))
       },
     }
   },

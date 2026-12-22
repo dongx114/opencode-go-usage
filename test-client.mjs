@@ -31,7 +31,7 @@ const ctx = {
   locale,
   slots: {
     inject(name, callback) {
-      assert.ok(name === 'settings.section' || name === 'settings.section.icon')
+      assert.ok(name === 'settings.section' || name === 'settings.section.icon' || name === 'sidebar.footer.action')
       callback()
     },
     register(options, component) {
@@ -76,7 +76,7 @@ assert.ok(loaded)
 assert.deepEqual([...loaded.inject].sort(), ['locale', 'slots'])
 loaded.apply(ctx)
 
-assert.equal(registrations.length, 2)
+assert.equal(registrations.length, 3)
 const section = registrations.find(entry => entry.options.name === 'settings.section')
 const icon = registrations.find(entry => entry.options.name === 'settings.section.icon')
 assert.ok(section)
@@ -92,3 +92,7 @@ assert.equal(dictionaries.get('opencode-go-usage:en').pageTitle, 'OpenCode Go su
 assert.equal(dictionaries.get('opencode-go-usage:zh').quota, '订阅额度')
 assert.equal(dictionaries.get('opencode-go-usage:en').quota, 'Subscription quota')
 console.log('client module ok; dictionaries=', [...dictionaries.keys()].join(','))
+
+const footer = registrations.find(entry => entry.options.name === 'sidebar.footer.action')
+assert.equal(footer.options.id, 'opencode-go-quota')
+assert.equal(typeof footer.component, 'function')

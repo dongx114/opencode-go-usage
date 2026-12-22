@@ -14,6 +14,18 @@ GitHub：<https://github.com/dongx114/opencode-go-usage>
 
 默认收起模型明细时，采用紧凑的总消耗和每日消耗布局，方便在同一屏查看三项订阅额度。
 
+## 侧栏剩余额度圆环（0.2.12 起）
+
+左下角「更多」按钮右侧显示 OpenCode Go 的**月剩余额度**圆环：例如官方已用 70%，圆环填充及中间数字显示剩余 30%。原按钮横向缩短，仍保留原菜单。侧栏折叠时圆环独立显示，不挤占原按钮。
+
+点击圆环出现小型只读浮层，只列出「5 小时／周额度／月额度」三项剩余百分比。点击外部或按 Escape 关闭；没有输入框、编辑项或额外操作按钮，浮层会随窗口和侧栏尺寸调整位置。
+
+- 数据来自官方订阅用量接口，使用此前在「设置 → 用量消耗」保存的 key。不会把本机累计估算当作订阅当前月额度，也不会把 key 返回侧栏。
+- 启动时读取，此后每分钟自动检查；页面隐藏时暂停，重新可见、窗口获得焦点及打开浮层时再次检查。宿主缓存一分钟并合并并发请求；设置页的手动查询也会更新此缓存，避免重复请求。
+- 未保存 key、缺少某项数据或该窗口已到重置时间时显示 `--`。临时断网可保留尚未过期的上次结果，圆环变淡，悬停提示无法更新；身份验证失败不显示旧账户数据为当前结果。
+- 只读查询不写入消费账本，不产生模型调用。账号百分比缓存只在宿主内存中保存，重启后重新读取。key 的新增、替换、清除仍在原设置页完成。
+- 使用 DSH 官方 `sidebar.footer.action` 插槽及浏览器原生 popover；仅在本插件存在时对底部区域做定向布局。停用插件后原布局恢复。已验证 DSH 0.3.0-rc.3，需使用提供该插槽的版本。
+
 ## 安装
 
 ### 在 DSH 里直接安装（推荐）
@@ -65,12 +77,12 @@ GitHub 地址安装需要本机有 `git`。没有 `git` 时可以下载源码 ZI
    }
    ```
 
-   当前版本输出 `dsh-opencode-go-usage-0.2.11.tgz`。打包只需要 Node.js/npm，无需先执行 `npm install` 或构建。
+   当前版本输出 `dsh-opencode-go-usage-0.2.12.tgz`。打包只需要 Node.js/npm，无需先执行 `npm install` 或构建。
 
 3. **首次安装**：打开 DSH 的 **插件 → 添加插件**，填入刚生成的 `.tgz` 文件的绝对路径，安装并启用该插件。不要填写源码目录。例如：
 
    ```text
-   C:\Users\你的用户名\.dsh\plugins\local-packages\dsh-opencode-go-usage-0.2.11.tgz
+   C:\Users\你的用户名\.dsh\plugins\local-packages\dsh-opencode-go-usage-0.2.12.tgz
    ```
 
 4. 重新加载 DSH，进入 **更多 → 设置 → 用量消耗**。确认安装正常后，外部源码目录可以移动或删除。
@@ -89,7 +101,7 @@ GitHub 地址安装需要本机有 `git`。没有 `git` 时可以下载源码 ZI
    $profileDir = Join-Path $dshHome 'profiles\web'
    Push-Location $profileDir
    try {
-     pnpm add 'file:../../plugins/local-packages/dsh-opencode-go-usage-0.2.11.tgz' --ignore-scripts
+     pnpm add 'file:../../plugins/local-packages/dsh-opencode-go-usage-0.2.12.tgz' --ignore-scripts
      if ($LASTEXITCODE -ne 0) { throw '插件安装失败，请先解决错误。' }
      node -p "require('node:fs').realpathSync('node_modules/dsh-opencode-go-usage')"
    } finally {

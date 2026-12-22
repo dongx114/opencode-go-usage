@@ -162,7 +162,7 @@ async function fetchQuota(key) {
       headers: {
         authorization: `Bearer ${key}`,
         accept: 'application/json',
-        'user-agent': 'dsh-opencode-go-usage/0.2.11',
+        'user-agent': 'dsh-opencode-go-usage/0.2.12',
       },
       signal: controller.signal,
       redirect: 'follow',
@@ -207,7 +207,7 @@ async function fetchQuota(key) {
     status: 200,
     body: {
       ok: true,
-      fetchedAt: new Date().toISOString(),
+      fetchedAt: new Date(Date.now()).toISOString(),
       windows,
     },
   }
@@ -337,10 +337,51 @@ export function apply(ctx, config = {}) {
     return record?.kind === 'api-key' ? normalizeApiKey(record.key) : ''
   }
   let keyMutation = Promise.resolve()
+  let quotaCache, quotaAttempt, quotaPending, quotaRevision = 0
   const mutateKey = operation => {
-    const pending = keyMutation.then(operation)
+    const pending = keyMutation.then(() => {
+      quotaRevision += 1
+      quotaCache = undefined
+      quotaAttempt = undefined
+      return operation()
+    })
     keyMutation = pending.catch(() => {})
     return pending
+  }
+  // The sidebar only receives normalized percentages, never a credential.
+  // Keep this short-lived cache in memory and share it with Settings checks.
+  const rememberQuota = (key, result) => {
+    quotaAttempt = { key, at: Date.now(), result }
+    if (result.status === 200) quotaCache = { key, body: result.body }
+  }
+  const quotaView = (key, result) => {
+    const cached = quotaCache?.key === key && ![401, 403].includes(result.status) ? quotaCache.body : undefined
+    const body = result.status === 200 ? result.body : cached
+    if (!body) return { status: result.status, body: { ...result.body, configured: true } }
+    const now = Date.now()
+    const windows = body.windows.filter(window => window.resetsAt === null || Date.parse(window.resetsAt) > now)
+    return { status: 200, body: { ok: true, configured: true, fetchedAt: body.fetchedAt, windows,
+      stale: result.status !== 200, error: result.status !== 200 ? result.body.error : null } }
+  }
+  const sidebarQuota = async () => {
+    await keyMutation
+    const key = await savedQuotaKey()
+    if (key === '') return { status: 200, body: { ok: true, configured: false, windows: [], fetchedAt: null } }
+    const reset = quotaCache?.key === key && quotaCache.body.windows.some(window => window.resetsAt !== null
+      && Date.parse(window.resetsAt) > Date.parse(quotaCache.body.fetchedAt) && Date.parse(window.resetsAt) <= Date.now())
+    if (quotaAttempt?.key === key && Date.now() - quotaAttempt.at < 60_000 && (!reset || quotaAttempt.result.status !== 200)) return quotaView(key, quotaAttempt.result)
+    if (quotaPending?.key === key) return quotaPending.promise
+    const revision = quotaRevision
+    const pending = { key }
+    pending.promise = (async () => {
+      const result = await fetchQuota(key)
+      await keyMutation
+      if (revision !== quotaRevision || await savedQuotaKey() !== key) return { status: 200, body: { ok: true, configured: false, windows: [], fetchedAt: null } }
+      rememberQuota(key, result)
+      return quotaView(key, result)
+    })().finally(() => { if (quotaPending === pending) quotaPending = undefined })
+    quotaPending = pending
+    return pending.promise
   }
   const dataDir = path.join(resolveHome(), 'storages', 'opencode-go-usage')
   const ledger = path.join(dataDir, 'usage.jsonl')
@@ -682,6 +723,16 @@ export function apply(ctx, config = {}) {
         }
       }
 
+      if (url.pathname === '/api/opencode-go-usage/quota-status') {
+        if (req.method !== 'GET') return json(res, 405, { error: 'method-not-allowed' })
+        try {
+          const result = await sidebarQuota()
+          return json(res, result.status, result.body)
+        } catch {
+          return json(res, 503, { error: 'credential-storage' })
+        }
+      }
+
       if (url.pathname === '/api/opencode-go-usage/quota') {
         if (req.method !== 'POST') return json(res, 405, { error: 'method-not-allowed' })
         let text
@@ -708,6 +759,7 @@ export function apply(ctx, config = {}) {
         }
         if (key === '') return json(res, 400, { error: 'bad-key' })
         const result = await fetchQuota(key)
+        rememberQuota(key, result)
         return json(res, result.status, result.body)
       }
 

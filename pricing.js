@@ -182,7 +182,7 @@ export function createPricingCatalog({ directory, enabled = true, fetcher = (...
     inFlight = Promise.resolve().then(async () => {
       let temporary
       try {
-        const response = await fetcher(CATALOG_URL, { headers: { accept: 'application/json', 'user-agent': 'dsh-opencode-go-usage/0.2.11' }, signal: controller.signal, redirect: 'error', cache: 'no-store' })
+        const response = await fetcher(CATALOG_URL, { headers: { accept: 'application/json', 'user-agent': 'dsh-opencode-go-usage/0.2.12' }, signal: controller.signal, redirect: 'error', cache: 'no-store' })
         if (!response.ok) throw new Error('network')
         const models = normalizeModels(await boundedJson(response)), id = digest(models), observedAt = now()
         if (disposed) return false

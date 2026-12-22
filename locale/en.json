@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "OpenCode Go usage",
-    "description": "OpenCode Go quota percentages and local model spend, with automatic official price, pool and peak-rule updates, historical pricing, offline cache and a selectable statistics start."
+    "description": "OpenCode Go quota and local model spend. A sidebar ring shows monthly quota remaining; click for read-only 5-hour, weekly and monthly percentages. Includes automatic price and pool updates."
   }
 }
